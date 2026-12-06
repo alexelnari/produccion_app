@@ -1,6 +1,6 @@
 """Ventana de "Etiqueta de Devolucion": lista las lineas del dia en curso,
 deja marcar cuales se quieren imprimir, muestra una vista previa editable y
-abre un PDF con una hoja por etiqueta en el visor del sistema, que es quien
+abre un PDF con dos etiquetas por hoja A4 en el visor del sistema, que es quien
 ofrece imprimir o guardar. No se escribe nada fuera del temporal.
 
 El PDF reproduce el marco y el encabezado de la hoja de produccion
@@ -93,7 +93,7 @@ class EtiquetaPDF:
     """Escritor PDF minimo de una o varias paginas, con Helvetica normal
     (F1), negrita (F2) e imagenes RGB, todo en WinAnsiEncoding.
 
-    Las etiquetas de una tirada van como paginas de un mismo documento para
+    Las hojas de una tirada van como paginas de un mismo documento para
     que el visor abra una sola ventana; si fueran ficheros sueltos se
     abririan tantas ventanas como etiquetas.
     """
@@ -114,6 +114,23 @@ class EtiquetaPDF:
         """Cierra la pagina en curso y empieza otra."""
         self.paginas.append(self.ops)
         self.ops = []
+
+    def iniciar_bloque(self, x, y, escala):
+        """Todo lo que se dibuje hasta cerrar_bloque() se escala por
+        "escala" y se coloca con su esquina superior izquierda en (x, y)
+        de la pagina (coordenadas desde arriba, como el resto de metodos).
+
+        Dentro del bloque se dibuja como si fuera la pagina entera, con el
+        origen arriba a la izquierda: asi una etiqueta se maqueta una sola
+        vez y se puede repetir en cualquier hueco de la hoja sin tocarla.
+        """
+        ty = self.height - y - self.height * escala
+        e = self._fmt(escala)
+        self.ops.append("q")
+        self.ops.append(f"{e} 0 0 {e} {self._fmt(x)} {self._fmt(ty)} cm")
+
+    def cerrar_bloque(self):
+        self.ops.append("Q")
 
     def _fmt(self, value):
         if isinstance(value, int):
@@ -217,7 +234,7 @@ class EtiquetaPDF:
         # Reparto de numeros de objeto:
         #   1            catalogo
         #   2            arbol de paginas
-        #   3 .. 2+n     una pagina por etiqueta
+        #   3 .. 2+n     una pagina por hoja (dos etiquetas cada una)
         #   3+n, 4+n     fuentes F1 y F2
         #   5+n ..       imagenes (el logo, compartido por todas)
         #   ultimos n    un flujo de contenido por pagina
@@ -306,17 +323,32 @@ def descripcion_de_linea(linea):
     return str(info.get("descripcion", "") or "").strip()
 
 
-def _render_etiqueta(pdf, orden, referencia, descripcion):
-    """Dibuja una etiqueta (una hoja A4) con el marco y el encabezado de la
-    hoja de produccion y los tres datos en letra grande.
-    """
-    ancho = pdf.width
+# Medidas de una etiqueta, en puntos, antes de escalarla. El ancho es el
+# del marco de la hoja de produccion (A4 menos 10 pt por lado). El alto es el
+# justo para el contenido: antes el marco llegaba hasta el pie de la A4
+# (800 pt) aunque los datos acababan hacia la mitad, y ese hueco vacio es lo
+# que impedia meter dos etiquetas por hoja.
+ANCHO_ETIQUETA = 575
+ALTO_ETIQUETA = 482
 
-    # Mismas medidas de marco que _render_pdf_compacto() en hoja_produccion.
-    mx = 10
-    my = 26
-    width = ancho - mx * 2
-    alto_caja = 800
+# Dos etiquetas por A4, una encima de otra. Se reduce la etiqueta entera
+# (mismo diseno, mismas proporciones) para que quepan las dos con margen:
+# sale a ~82%, asi que el numero de orden queda en ~26 pt.
+ETIQUETAS_POR_HOJA = 2
+MARGEN_HOJA = 16
+SEPARACION_ETIQUETAS = 16
+
+
+def _render_etiqueta(pdf, orden, referencia, descripcion):
+    """Dibuja una etiqueta con el marco y el encabezado de la hoja de
+    produccion y los tres datos en letra grande. Se dibuja con la esquina
+    superior izquierda en (0, 0) y a tamano natural (ANCHO_ETIQUETA x
+    ALTO_ETIQUETA); quien la llama la coloca y escala con iniciar_bloque().
+    """
+    mx = 0
+    my = 0
+    width = ANCHO_ETIQUETA
+    alto_caja = ALTO_ETIQUETA
     alto_cabecera = 30
 
     pdf.rect(mx, my, width, alto_caja, fill=C_BLANCO, stroke=C_BORDE, line_width=1.4)
@@ -353,16 +385,33 @@ def _render_etiqueta(pdf, orden, referencia, descripcion):
     pdf.text(x0 + 14, y + 48, descripcion, size=28, font="F2", max_width=bw - 28, leading=40)
 
 
+def _huecos_de_hoja(ancho_hoja, alto_hoja):
+    """Posicion (x, y) y escala de cada etiqueta dentro de una hoja."""
+    alto_hueco = (alto_hoja - 2 * MARGEN_HOJA - (ETIQUETAS_POR_HOJA - 1) * SEPARACION_ETIQUETAS) / ETIQUETAS_POR_HOJA
+    escala = min(alto_hueco / ALTO_ETIQUETA, (ancho_hoja - 2 * MARGEN_HOJA) / ANCHO_ETIQUETA)
+    x = (ancho_hoja - ANCHO_ETIQUETA * escala) / 2
+    return [
+        (x, MARGEN_HOJA + indice * (alto_hueco + SEPARACION_ETIQUETAS), escala)
+        for indice in range(ETIQUETAS_POR_HOJA)
+    ]
+
+
 def generar_pdf_devoluciones(ruta, etiquetas):
-    """Escribe un unico PDF con una hoja por etiqueta.
+    """Escribe un unico PDF con las etiquetas agrupadas de dos en dos por
+    hoja A4 (la ultima hoja lleva solo una si el total es impar).
 
     "etiquetas" es una secuencia de (orden, referencia, descripcion).
     """
     pdf = EtiquetaPDF(595, 842)
+    huecos = _huecos_de_hoja(pdf.width, pdf.height)
     for indice, (orden, referencia, descripcion) in enumerate(etiquetas):
-        if indice:
+        posicion = indice % ETIQUETAS_POR_HOJA
+        if indice and posicion == 0:
             pdf.nueva_pagina()
+        x, y, escala = huecos[posicion]
+        pdf.iniciar_bloque(x, y, escala)
         _render_etiqueta(pdf, orden or "-", referencia or "-", descripcion or "-")
+        pdf.cerrar_bloque()
     pdf.save(ruta)
     return ruta
 

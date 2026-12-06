@@ -1,5 +1,9 @@
-﻿import customtkinter as ctk
+﻿import json
+
+import customtkinter as ctk
 from tkinter import messagebox
+
+from app_paths import get_data_path
 
 from ui.toast import mostrar_toast
 from ui.icons import cargar_icono
@@ -18,12 +22,48 @@ from ui.theme import (
 VALORES_BOBINA = ["", "Bob. Ancavico", "Bob. Transparente", "Bob. Rejo", "Bob. Frozzenbox", "Bob. Martinez", "Plastico a Granel"]
 VALORES_MARCA = ["", "Ancavico Blanca 6 Kg", "Ancavico Negra 6 Kg", "Blancas 6 Kg", "Top Gel", "Ancavico 10 Kg", "Sopa 5 Kg", "Salpicon 5 Kg", "Blancas 4 Kg", "Ancavico 4 Kg"]
 
+# Marcas de caja anadidas desde la app con "+ Nueva marca". Se guardan en la
+# carpeta de datos del usuario (junto a config.json), no en el ejecutable,
+# para que sobrevivan a las actualizaciones. VALORES_MARCA sigue siendo la
+# lista base; las anadidas se suman detras.
+MARCAS_EXTRA_FILENAME = "marcas_cajas.json"
+
+
+def cargar_marcas_extra():
+    ruta = get_data_path(MARCAS_EXTRA_FILENAME)
+    try:
+        with open(ruta, "r", encoding="utf-8") as f:
+            datos = json.load(f)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(datos, list):
+        return []
+    return [str(valor).strip() for valor in datos if str(valor).strip()]
+
+
+def guardar_marcas_extra(marcas):
+    ruta = get_data_path(MARCAS_EXTRA_FILENAME)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(marcas, f, ensure_ascii=False, indent=2)
+
+
+def valores_marca_disponibles():
+    valores = list(VALORES_MARCA)
+    for marca in cargar_marcas_extra():
+        if marca.lower() not in (v.lower() for v in valores):
+            valores.append(marca)
+    return valores
+
 
 class VentanaDetalleProduccion(ctk.CTkFrame):
     def __init__(self, parent, app):
         super().__init__(parent, fg_color=BG_APP)
         self.app = app
         self.filas = []
+        # Lista viva: "+ Nueva marca" la amplia en sitio, asi los atajos de
+        # teclado de cada combo (que guardan esta misma lista) ven las nuevas.
+        self.valores_marca = valores_marca_disponibles()
         self.btn_guardar = None
         self.lbl_ultimo_lote_1 = None
         self.lbl_ultimo_lote_2 = None
@@ -119,6 +159,21 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         for i in range(6):
             self.filas.append(self._fila_marca(tabla, i + 1, anchos))
         self._igualar_ancho_combos_marca()
+
+        ctk.CTkButton(
+            card_marcas,
+            text="+ Nueva marca",
+            width=140,
+            height=30,
+            corner_radius=8,
+            fg_color=BG_FRAME,
+            hover_color=BG_LABEL,
+            text_color=COLOR_TEXTO,
+            border_width=1,
+            border_color=COLOR_BORDE,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._anadir_marca,
+        ).pack(anchor="w", padx=18, pady=(0, 12))
 
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.grid(row=2, column=0, padx=20, pady=(0, 18), sticky="e")
@@ -257,7 +312,7 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         fila_widgets["resto"].configure(state="readonly")
 
     def _fila_marca(self, parent, row, anchos):
-        cbo = ctk.CTkComboBox(parent, width=anchos[0], values=VALORES_MARCA, border_color=COLOR_BORDE, height=28)
+        cbo = ctk.CTkComboBox(parent, width=anchos[0], values=self.valores_marca, border_color=COLOR_BORDE, height=28)
         cbo.configure(command=lambda _valor: self._igualar_ancho_combos_marca())
         cbo.grid(row=row, column=0, padx=4, pady=3, sticky="w")
         cbo.set(VALORES_MARCA[0])
@@ -274,6 +329,33 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         entries[1].bind("<KeyRelease>", lambda _event, fila=fila_widgets: self._actualizar_resto_fila(fila))
         entries[2].bind("<KeyRelease>", lambda _event, fila=fila_widgets: self._actualizar_resto_fila(fila))
         return fila_widgets
+
+    def _anadir_marca(self):
+        """Pide el nombre de una marca nueva, la guarda para futuras
+        selecciones y la anade al desplegable de las seis filas. No cambia
+        lo que haya seleccionado en ninguna fila.
+        """
+        dialogo = ctk.CTkInputDialog(text="Nombre de la nueva marca de caja:", title="Nueva marca")
+        nombre = " ".join((dialogo.get_input() or "").split())
+        if not nombre:
+            return
+
+        if any(nombre.lower() == valor.lower() for valor in self.valores_marca):
+            mostrar_toast(self, f"La marca '{nombre}' ya esta en la lista.", tipo="advertencia")
+            return
+
+        try:
+            extra = cargar_marcas_extra()
+            extra.append(nombre)
+            guardar_marcas_extra(extra)
+        except OSError as error:
+            messagebox.showerror("No se pudo guardar la marca", f"No fue posible guardar la nueva marca.\n\nDetalle: {error}")
+            return
+
+        self.valores_marca.append(nombre)
+        for fila in self.filas:
+            fila["marca"].configure(values=self.valores_marca)
+        mostrar_toast(self, f"Marca '{nombre}' anadida.", tipo="exito")
 
     def _configurar_flujo_teclado(self):
         self._bind_combo_shortcuts(
@@ -327,7 +409,7 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         for fila in self.filas:
             self._bind_combo_busqueda_inicial(
                 fila["marca"],
-                VALORES_MARCA,
+                self.valores_marca,
                 next_widget=fila["etiqueta"],
                 on_change=lambda _valor: self._igualar_ancho_combos_marca(),
             )
