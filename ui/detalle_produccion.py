@@ -22,15 +22,17 @@ from ui.theme import (
 VALORES_BOBINA = ["", "Bob. Ancavico", "Bob. Transparente", "Bob. Rejo", "Bob. Frozzenbox", "Bob. Martinez", "Plastico a Granel"]
 VALORES_MARCA = ["", "Ancavico Blanca 6 Kg", "Ancavico Negra 6 Kg", "Blancas 6 Kg", "Top Gel", "Ancavico 10 Kg", "Sopa 5 Kg", "Salpicon 5 Kg", "Blancas 4 Kg", "Ancavico 4 Kg"]
 
-# Marcas de caja anadidas desde la app con "+ Nueva marca". Se guardan en la
-# carpeta de datos del usuario (junto a config.json), no en el ejecutable,
-# para que sobrevivan a las actualizaciones. VALORES_MARCA sigue siendo la
-# lista base; las anadidas se suman detras.
+# Valores anadidos desde la app con "+ Nueva marca" (Marca de cajas) y
+# "+ Nuevo tipo" (Tipo de bobina). Se guardan en la carpeta de datos del
+# usuario (junto a config.json), no en el ejecutable, para que sobrevivan a
+# las actualizaciones. VALORES_MARCA y VALORES_BOBINA siguen siendo las
+# listas base; los anadidos se suman detras.
 MARCAS_EXTRA_FILENAME = "marcas_cajas.json"
+TIPOS_EXTRA_FILENAME = "tipos_bobina.json"
 
 
-def cargar_marcas_extra():
-    ruta = get_data_path(MARCAS_EXTRA_FILENAME)
+def _cargar_lista_extra(filename):
+    ruta = get_data_path(filename)
     try:
         with open(ruta, "r", encoding="utf-8") as f:
             datos = json.load(f)
@@ -41,19 +43,35 @@ def cargar_marcas_extra():
     return [str(valor).strip() for valor in datos if str(valor).strip()]
 
 
-def guardar_marcas_extra(marcas):
-    ruta = get_data_path(MARCAS_EXTRA_FILENAME)
+def _guardar_lista_extra(filename, valores):
+    ruta = get_data_path(filename)
     ruta.parent.mkdir(parents=True, exist_ok=True)
     with open(ruta, "w", encoding="utf-8") as f:
-        json.dump(marcas, f, ensure_ascii=False, indent=2)
+        json.dump(valores, f, ensure_ascii=False, indent=2)
+
+
+def _valores_con_extra(base, filename):
+    valores = list(base)
+    for valor in _cargar_lista_extra(filename):
+        if valor.lower() not in (v.lower() for v in valores):
+            valores.append(valor)
+    return valores
+
+
+def cargar_marcas_extra():
+    return _cargar_lista_extra(MARCAS_EXTRA_FILENAME)
+
+
+def guardar_marcas_extra(marcas):
+    _guardar_lista_extra(MARCAS_EXTRA_FILENAME, marcas)
 
 
 def valores_marca_disponibles():
-    valores = list(VALORES_MARCA)
-    for marca in cargar_marcas_extra():
-        if marca.lower() not in (v.lower() for v in valores):
-            valores.append(marca)
-    return valores
+    return _valores_con_extra(VALORES_MARCA, MARCAS_EXTRA_FILENAME)
+
+
+def valores_tipo_disponibles():
+    return _valores_con_extra(VALORES_BOBINA, TIPOS_EXTRA_FILENAME)
 
 
 class VentanaDetalleProduccion(ctk.CTkFrame):
@@ -64,6 +82,8 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         # Lista viva: "+ Nueva marca" la amplia en sitio, asi los atajos de
         # teclado de cada combo (que guardan esta misma lista) ven las nuevas.
         self.valores_marca = valores_marca_disponibles()
+        # Igual para los tres combos de Tipo (Lote de Bobina) y "+ Nuevo tipo".
+        self.valores_tipo = valores_tipo_disponibles()
         self.btn_guardar = None
         self.lbl_ultimo_lote_1 = None
         self.lbl_ultimo_lote_2 = None
@@ -130,6 +150,8 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         self.lbl_ultimo_lote_3 = self._label_ultimo_lote(lote_grid, 3)
         self._igualar_ancho_combos_lote()
 
+        self._boton_anadir(card_lote, "+ Nuevo tipo", self._anadir_tipo)
+
         card_marcas = ctk.CTkFrame(
             contenido,
             fg_color=BG_FRAME,
@@ -160,20 +182,7 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
             self.filas.append(self._fila_marca(tabla, i + 1, anchos))
         self._igualar_ancho_combos_marca()
 
-        ctk.CTkButton(
-            card_marcas,
-            text="+ Nueva marca",
-            width=140,
-            height=30,
-            corner_radius=8,
-            fg_color=BG_FRAME,
-            hover_color=BG_LABEL,
-            text_color=COLOR_TEXTO,
-            border_width=1,
-            border_color=COLOR_BORDE,
-            font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._anadir_marca,
-        ).pack(anchor="w", padx=18, pady=(0, 12))
+        self._boton_anadir(card_marcas, "+ Nueva marca", self._anadir_marca)
 
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.grid(row=2, column=0, padx=20, pady=(0, 18), sticky="e")
@@ -242,7 +251,7 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         self._igualar_ancho_combos([fila["marca"] for fila in self.filas], 90, 210)
 
     def _combo_lote(self, parent, row, col, command=None):
-        kwargs = {"width": 260, "values": VALORES_BOBINA, "border_color": COLOR_BORDE}
+        kwargs = {"width": 260, "values": self.valores_tipo, "border_color": COLOR_BORDE}
         if command:
             kwargs["command"] = command
         cbo = ctk.CTkComboBox(parent, **kwargs)
@@ -330,32 +339,75 @@ class VentanaDetalleProduccion(ctk.CTkFrame):
         entries[2].bind("<KeyRelease>", lambda _event, fila=fila_widgets: self._actualizar_resto_fila(fila))
         return fila_widgets
 
-    def _anadir_marca(self):
-        """Pide el nombre de una marca nueva, la guarda para futuras
-        selecciones y la anade al desplegable de las seis filas. No cambia
-        lo que haya seleccionado en ninguna fila.
+    def _boton_anadir(self, parent, texto, command):
+        ctk.CTkButton(
+            parent,
+            text=texto,
+            width=140,
+            height=30,
+            corner_radius=8,
+            fg_color=BG_FRAME,
+            hover_color=BG_LABEL,
+            text_color=COLOR_TEXTO,
+            border_width=1,
+            border_color=COLOR_BORDE,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=command,
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+
+    def _anadir_valor(self, valores, filename, combos, pregunta, titulo, aviso_existe, aviso_ok):
+        """Pide un valor nuevo, lo guarda en "filename" para futuras
+        selecciones y lo anade (en sitio) a "valores", la lista que usan los
+        combos. No cambia lo que haya seleccionado en ningun combo. Devuelve
+        True si se anadio.
         """
-        dialogo = ctk.CTkInputDialog(text="Nombre de la nueva marca de caja:", title="Nueva marca")
+        dialogo = ctk.CTkInputDialog(text=pregunta, title=titulo)
         nombre = " ".join((dialogo.get_input() or "").split())
         if not nombre:
-            return
+            return False
 
-        if any(nombre.lower() == valor.lower() for valor in self.valores_marca):
-            mostrar_toast(self, f"La marca '{nombre}' ya esta en la lista.", tipo="advertencia")
-            return
+        if any(nombre.lower() == valor.lower() for valor in valores):
+            mostrar_toast(self, aviso_existe.format(nombre=nombre), tipo="advertencia")
+            return False
 
         try:
-            extra = cargar_marcas_extra()
+            extra = _cargar_lista_extra(filename)
             extra.append(nombre)
-            guardar_marcas_extra(extra)
+            _guardar_lista_extra(filename, extra)
         except OSError as error:
-            messagebox.showerror("No se pudo guardar la marca", f"No fue posible guardar la nueva marca.\n\nDetalle: {error}")
-            return
+            messagebox.showerror(
+                "No se pudo guardar",
+                f"No fue posible guardar el valor nuevo.\n\nDetalle: {error}",
+            )
+            return False
 
-        self.valores_marca.append(nombre)
-        for fila in self.filas:
-            fila["marca"].configure(values=self.valores_marca)
-        mostrar_toast(self, f"Marca '{nombre}' anadida.", tipo="exito")
+        valores.append(nombre)
+        for combo in combos:
+            combo.configure(values=valores)
+        mostrar_toast(self, aviso_ok.format(nombre=nombre), tipo="exito")
+        return True
+
+    def _anadir_marca(self):
+        self._anadir_valor(
+            self.valores_marca,
+            MARCAS_EXTRA_FILENAME,
+            [fila["marca"] for fila in self.filas],
+            "Nombre de la nueva marca de caja:",
+            "Nueva marca",
+            "La marca '{nombre}' ya esta en la lista.",
+            "Marca '{nombre}' anadida.",
+        )
+
+    def _anadir_tipo(self):
+        self._anadir_valor(
+            self.valores_tipo,
+            TIPOS_EXTRA_FILENAME,
+            [self.cbo_lote_1, self.cbo_lote_2, self.cbo_lote_3],
+            "Nombre del nuevo tipo de bobina:",
+            "Nuevo tipo",
+            "El tipo '{nombre}' ya esta en la lista.",
+            "Tipo '{nombre}' anadido.",
+        )
 
     def _configurar_flujo_teclado(self):
         self._bind_combo_shortcuts(
