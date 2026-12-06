@@ -34,6 +34,8 @@ def guardar_tolvas_producto(codigo, datos):
     articulo = int(codigo) if codigo.isdigit() else codigo
     tolvas = list(datos.get("tolvas", []))[:8]
     tolvas += [""] * (8 - len(tolvas))
+    porcentajes_reales = list((data.get(codigo, {}) or {}).get("porcentajes_reales", []))[:8]
+    porcentajes_reales += [""] * (8 - len(porcentajes_reales))
     data[codigo] = {
         "articulo": articulo,
         "tolvas": tolvas,
@@ -46,11 +48,46 @@ def guardar_tolvas_producto(codigo, datos):
         "precinto": str(datos.get("precinto", "") or ""),
         "detalle_fabricacion": str(datos.get("detalle_fabricacion", "") or ""),
         "ultima_edicion": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "porcentajes_reales": porcentajes_reales,
     }
     with open(JSON_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     recargar_tolvas()
     return data[codigo]
+
+
+def guardar_porcentaje_real_tolva(codigo, indice, valor):
+    codigo = str(codigo).strip()
+    if not codigo:
+        return None
+    data = cargar_tolvas()
+    registro = data.get(codigo)
+    if registro is None:
+        articulo = int(codigo) if codigo.isdigit() else codigo
+        registro = {
+            "articulo": articulo,
+            "tolvas": [""] * 8,
+            "porcentaje": "",
+            "descripcion": "",
+            "pesos": "",
+            "kilos_caja": "",
+            "tipo_caja": "",
+            "tipo_plastico": "",
+            "precinto": "",
+            "detalle_fabricacion": "",
+            "ultima_edicion": "",
+        }
+
+    porcentajes_reales = list(registro.get("porcentajes_reales", []))[:8]
+    porcentajes_reales += [""] * (8 - len(porcentajes_reales))
+    porcentajes_reales[indice] = str(valor or "")
+    registro["porcentajes_reales"] = porcentajes_reales
+    data[codigo] = registro
+
+    with open(JSON_PATH, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    recargar_tolvas()
+    return registro
 
 
 def _normalizar_ingrediente(valor):

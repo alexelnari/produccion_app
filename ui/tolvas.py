@@ -5,7 +5,12 @@ import os
 import tempfile
 
 from productos import buscar_producto
-from tolvas_data import buscar_tolvas, guardar_tolvas_producto, buscar_composiciones_parecidas
+from tolvas_data import (
+    buscar_tolvas,
+    guardar_tolvas_producto,
+    buscar_composiciones_parecidas,
+    guardar_porcentaje_real_tolva,
+)
 from ui.admin_dialog import ask_admin_password, verificar_clave_admin
 from ui.detalle_produccion import VALORES_BOBINA, VALORES_MARCA
 from ui.toast import mostrar_toast
@@ -356,6 +361,8 @@ class VentanaTolvas(ctk.CTkFrame):
         super().__init__(parent, fg_color=BG_APP)
         self.app = app
         self.tolva_entries = []
+        self.pct_real_entries = []
+        self.pct_mitad_entries = []
         self.lbl_comp_principal = None
         self.lbl_comp_detalle = None
         self.lbl_comp_lista = None
@@ -438,22 +445,67 @@ class VentanaTolvas(ctk.CTkFrame):
         tolvas_grid = ctk.CTkFrame(left, fg_color="transparent")
         tolvas_grid.grid(row=1, column=0, columnspan=2, padx=14, pady=(0, 12), sticky="nsew")
         tolvas_grid.grid_columnconfigure(1, weight=1)
-        for fila in range(8):
+        for fila in range(9):
             tolvas_grid.grid_rowconfigure(fila, weight=1)
 
+        ctk.CTkLabel(
+            tolvas_grid,
+            text="% REAL",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=COLOR_SEC,
+            width=70,
+            anchor="center",
+        ).grid(row=0, column=2, padx=(6, 4), pady=(0, 4), sticky="ew")
+        ctk.CTkLabel(
+            tolvas_grid,
+            text="% MITAD",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=COLOR_SEC,
+            width=70,
+            anchor="center",
+        ).grid(row=0, column=3, padx=(0, 0), pady=(0, 4), sticky="ew")
+
         for i in range(8):
+            fila = i + 1
             ctk.CTkLabel(
                 tolvas_grid,
                 text=f"Tolva {i + 1}:",
                 font=ctk.CTkFont(size=15, weight="bold"),
                 text_color=COLOR_TEXTO,
-                width=96,
+                width=90,
                 anchor="w",
-            ).grid(row=i, column=0, padx=(0, 10), pady=3, sticky="w")
-            entry = ctk.CTkEntry(tolvas_grid, width=190, height=36, border_color=COLOR_BORDE, fg_color=COLOR_READONLY, font=ctk.CTkFont(size=14, weight="bold"))
-            entry.grid(row=i, column=1, padx=(0, 6), pady=3, sticky="ew")
+            ).grid(row=fila, column=0, padx=(0, 10), pady=3, sticky="w")
+            entry = ctk.CTkEntry(tolvas_grid, width=150, height=36, border_color=COLOR_BORDE, fg_color=COLOR_READONLY, font=ctk.CTkFont(size=14, weight="bold"))
+            entry.grid(row=fila, column=1, padx=(0, 6), pady=3, sticky="ew")
             entry.configure(state="readonly")
             self.tolva_entries.append(entry)
+
+            entry_pct_real = ctk.CTkEntry(
+                tolvas_grid,
+                width=70,
+                height=36,
+                border_color=COLOR_BORDE,
+                font=ctk.CTkFont(size=13, weight="bold"),
+                justify="center",
+            )
+            entry_pct_real.grid(row=fila, column=2, padx=(6, 4), pady=3, sticky="ew")
+            entry_pct_real.bind("<KeyRelease>", lambda _e, idx=i: self._actualizar_pct_mitad(idx))
+            entry_pct_real.bind("<FocusOut>", lambda _e, idx=i: self._guardar_pct_real(idx))
+            entry_pct_real.bind("<Return>", lambda _e, idx=i: self._guardar_pct_real(idx))
+            self.pct_real_entries.append(entry_pct_real)
+
+            entry_pct_mitad = ctk.CTkEntry(
+                tolvas_grid,
+                width=70,
+                height=36,
+                border_color=COLOR_BORDE,
+                fg_color=COLOR_READONLY,
+                font=ctk.CTkFont(size=13, weight="bold"),
+                justify="center",
+            )
+            entry_pct_mitad.grid(row=fila, column=3, padx=(0, 0), pady=3, sticky="ew")
+            entry_pct_mitad.configure(state="readonly")
+            self.pct_mitad_entries.append(entry_pct_mitad)
 
         center = ctk.CTkFrame(main, fg_color="#f7f9fb", corner_radius=10, border_width=1, border_color=COLOR_BORDE)
         center.grid(row=1, column=1, padx=(0, 12), pady=(10, 14), sticky="nsew")
@@ -779,6 +831,33 @@ class VentanaTolvas(ctk.CTkFrame):
         for entry, valor in zip(self.tolva_entries, tolvas):
             self._set_entry(entry, valor if valor else "Vacia")
 
+    def _formatear_porcentaje(self, valor):
+        texto = f"{valor:.2f}".rstrip("0").rstrip(".")
+        return texto if texto else "0"
+
+    def _actualizar_pct_mitad(self, indice):
+        valor_texto = self.pct_real_entries[indice].get().replace("%", "").strip()
+        if not valor_texto:
+            self._set_entry(self.pct_mitad_entries[indice], "")
+            return
+        numero = self._to_float(valor_texto)
+        self._set_entry(self.pct_mitad_entries[indice], self._formatear_porcentaje(numero / 2))
+
+    def _guardar_pct_real(self, indice):
+        codigo = self.txt_articulo.get().strip()
+        if not codigo:
+            return
+        valor = self.pct_real_entries[indice].get().strip()
+        guardar_porcentaje_real_tolva(codigo, indice, valor)
+        self._actualizar_pct_mitad(indice)
+
+    def _rellenar_porcentajes_reales(self, porcentajes):
+        porcentajes = list(porcentajes[:8]) + [""] * (8 - len(porcentajes))
+        for entry, valor in zip(self.pct_real_entries, porcentajes):
+            self._set_entry(entry, valor)
+        for indice in range(8):
+            self._actualizar_pct_mitad(indice)
+
     def _obtener_datos_actuales_para_edicion(self, codigo):
         datos_tolvas = buscar_tolvas(codigo) or {}
         producto = buscar_producto(codigo) or {}
@@ -874,6 +953,7 @@ class VentanaTolvas(ctk.CTkFrame):
             return
 
         self._rellenar_tolvas(tolvas)
+        self._rellenar_porcentajes_reales(datos_tolvas.get("porcentajes_reales", []) if datos_tolvas else [])
         self.lbl_descripcion.configure(text=descripcion)
         self._set_label(self.lbl_tipo_caja, "Tipo de caja", tipo_caja)
         self._set_label(self.lbl_tipo_plastico, "Plastico/Bobina", tipo_plastico)
@@ -900,6 +980,7 @@ class VentanaTolvas(ctk.CTkFrame):
         self._set_label(self.lbl_comp_detalle, "Ingredientes compartidos", "")
         self._set_label(self.lbl_comp_lista, "Otras composiciones parecidas", "")
         self._rellenar_tolvas([""] * 8)
+        self._rellenar_porcentajes_reales([])
         self._set_entry(self.txt_porcentaje, "")
         self._set_entry(self.txt_peso, "")
         self._set_entry(self.txt_uno_por_cinco, "")
@@ -920,6 +1001,9 @@ class VentanaTolvas(ctk.CTkFrame):
             return
 
         try:
+            for indice in range(8):
+                self._guardar_pct_real(indice)
+
             ruta_temporal = Path(tempfile.gettempdir()) / "ancavico_tolvas.pdf"
             pdf = SimplePDF(620, 760)
             pdf.rect(30, 30, 560, 690, fill=BG_FRAME, stroke=COLOR_BORDE, line_width=1)
@@ -933,13 +1017,42 @@ class VentanaTolvas(ctk.CTkFrame):
             pdf.text(300, 160, f"Ultima edicion: {self.lbl_ultima_edicion.cget('text')}", size=10)
             pdf.text(50, 180, f"Detalle fabricacion: {self.lbl_detalle_fabricacion.cget('text')}", size=10)
 
-            y = 218
-            for indice, entry in enumerate(self.tolva_entries, start=1):
-                pdf.rect(50, y - 16, 500, 22, fill="#f8fafc", stroke=COLOR_BORDE, line_width=1)
-                pdf.text(60, y, f"Tolva {indice}: {entry.get()}", size=11)
-                y += 28
+            table_x = 50
+            table_top = 198
+            row_height = 24
+            col_widths = [50, 270, 90, 90]
+            col_x = [table_x]
+            for ancho in col_widths:
+                col_x.append(col_x[-1] + ancho)
+            table_width = col_x[-1] - table_x
+            table_height = row_height * (len(self.tolva_entries) + 1)
 
-            y += 8
+            headers = ["TOLVA", "GENERO / COMPOSICION", "% REAL", "% MITAD"]
+            pdf.rect(table_x, table_top, table_width, row_height, fill=BG_HEADER, stroke=COLOR_BORDE, line_width=1)
+            for indice, titulo in enumerate(headers):
+                pdf.text(col_x[indice] + 8, table_top + row_height - 8, titulo, size=10, color="#ffffff")
+
+            for fila, entry in enumerate(self.tolva_entries):
+                row_top = table_top + row_height * (fila + 1)
+                relleno = "#f8fafc" if fila % 2 == 0 else "#ffffff"
+                pdf.rect(table_x, row_top, table_width, row_height, fill=relleno, stroke=COLOR_BORDE, line_width=1)
+
+                pct_real = self.pct_real_entries[fila].get().strip()
+                pct_mitad = self.pct_mitad_entries[fila].get().strip()
+                valores = [
+                    f"Tolva {fila + 1}",
+                    entry.get(),
+                    f"{pct_real}%" if pct_real else "-",
+                    f"{pct_mitad}%" if pct_mitad else "-",
+                ]
+                for indice, texto in enumerate(valores):
+                    pdf.text(col_x[indice] + 8, row_top + row_height - 8, str(texto), size=10)
+
+            for x in col_x[1:-1]:
+                pdf.rect(x, table_top, 1, table_height, fill=COLOR_BORDE)
+            pdf.rect(table_x, table_top, table_width, table_height, stroke=COLOR_BORDE, line_width=1)
+
+            y = table_top + table_height + 30
             extras = [
                 f"Porcentaje: {self.txt_porcentaje.get()}",
                 f"Cantidad Total: {self.txt_peso.get()} Kg",

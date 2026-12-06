@@ -268,7 +268,17 @@
     "tipo_caja": "Ancavico Blanca 6 Kg",
     "tipo_plastico": "Bob. Ancavico",
     "precinto": "Precinto Transparente",
-    "ultima_edicion": "19/04/2026 13:18"
+    "ultima_edicion": "19/04/2026 13:18",
+    "porcentajes_reales": [
+      "25",
+      "35",
+      "10",
+      "",
+      "10",
+      "20",
+      "",
+      ""
+    ]
   },
   "6641": {
     "articulo": 6641,
@@ -305,7 +315,17 @@
     "tipo_caja": "Sopa 5 Kg",
     "tipo_plastico": "Plastico a Granel",
     "precinto": "Precinto Transparente",
-    "ultima_edicion": "19/04/2026 13:20"
+    "ultima_edicion": "19/04/2026 13:20",
+    "porcentajes_reales": [
+      "30",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
   },
   "6645": {
     "articulo": 6645,
