@@ -405,7 +405,7 @@ class VentanaTolvas(ctk.CTkFrame):
 
         ctk.CTkLabel(
             top,
-            text="Ingresar Numero de Produccion:",
+            text="Ingresar número de producto o referencia:",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=COLOR_TEXTO,
         ).grid(row=0, column=0, padx=(0, 12), sticky="w")
@@ -414,15 +414,28 @@ class VentanaTolvas(ctk.CTkFrame):
         self.txt_articulo.grid(row=0, column=1, sticky="ew")
         self.txt_articulo.bind("<Return>", lambda _e: self.mostrar())
 
+        fila_descripcion = ctk.CTkFrame(top, fg_color="transparent")
+        fila_descripcion.grid(row=1, column=0, columnspan=2, pady=(6, 0), sticky="ew")
+
         self.lbl_descripcion = ctk.CTkLabel(
-            top,
+            fila_descripcion,
             text="",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=COLOR_SEC,
             justify="left",
             anchor="w",
         )
-        self.lbl_descripcion.grid(row=1, column=0, columnspan=2, pady=(6, 0), sticky="ew")
+        self.lbl_descripcion.pack(side="left")
+
+        self.lbl_ultimo_lote = ctk.CTkLabel(
+            fila_descripcion,
+            text="",
+            font=ctk.CTkFont(size=12),
+            text_color=COLOR_TEXTO,
+            justify="left",
+            anchor="w",
+        )
+        self.lbl_ultimo_lote.pack(side="left", padx=(18, 0))
 
         left = ctk.CTkFrame(main, fg_color="#f7f9fb", corner_radius=10, border_width=1, border_color=COLOR_BORDE)
         left.grid(row=1, column=0, padx=(24, 12), pady=(10, 14), sticky="nsew")
@@ -955,6 +968,7 @@ class VentanaTolvas(ctk.CTkFrame):
         self._rellenar_tolvas(tolvas)
         self._rellenar_porcentajes_reales(datos_tolvas.get("porcentajes_reales", []) if datos_tolvas else [])
         self.lbl_descripcion.configure(text=descripcion)
+        self._mostrar_ultimo_lote(codigo)
         self._set_label(self.lbl_tipo_caja, "Tipo de caja", tipo_caja)
         self._set_label(self.lbl_tipo_plastico, "Plastico/Bobina", tipo_plastico)
         self._set_label(self.lbl_precinto, "Precinto", precinto)
@@ -967,10 +981,24 @@ class VentanaTolvas(ctk.CTkFrame):
         self.app.registrar_tolvas_reciente(codigo, descripcion)
         self._actualizar_articulos_recientes()
 
+    def _mostrar_ultimo_lote(self, codigo):
+        """Al lado del nombre del producto: lote y fecha del registro de
+        produccion mas reciente con ese mismo numero/referencia."""
+        try:
+            ultimo = self.app.db.get_ultimo_lote_y_fecha_por_producto(codigo)
+        except Exception:
+            ultimo = {"lote": "", "fecha": ""}
+        if ultimo.get("lote"):
+            texto = f"Último lote: {ultimo['lote']}   |   Fecha: {ultimo.get('fecha') or '-'}"
+        else:
+            texto = "Último lote: sin registros"
+        self.lbl_ultimo_lote.configure(text=texto)
+
     def limpiar(self, mantener_codigo=False):
         if not mantener_codigo:
             self.txt_articulo.delete(0, "end")
         self.lbl_descripcion.configure(text="")
+        self.lbl_ultimo_lote.configure(text="")
         self._set_label(self.lbl_tipo_caja, "Tipo de caja", "")
         self._set_label(self.lbl_tipo_plastico, "Plastico/Bobina", "")
         self._set_label(self.lbl_precinto, "Precinto", "")

@@ -145,7 +145,7 @@ class VentanaProduccion(ctk.CTkFrame):
         self.lbl_ultima_etiqueta_bobina = self._hint_label(form_card, 4)
         self.txt_etiqueta_palet = self._entry(form_card, "Etiqueta de Palet:", 5, width=ANCHO_CAMPO)
         self.lbl_ultima_etiqueta_palet = self._hint_label(form_card, 5)
-        self.txt_producto = self._entry(form_card, "Genero:", 6, width=ANCHO_CAMPO)
+        self.txt_producto = self._entry(form_card, "Producto/Referencia:", 6, width=ANCHO_CAMPO)
         self.txt_caja = self._entry(form_card, "Caja:", 7, width=ANCHO_CAMPO, solo_numero=True)
         self.lbl_ultima_caja = self._hint_label(form_card, 7)
         self.txt_lote = self._entry(form_card, "Lote:", 8, width=ANCHO_CAMPO, solo_numero=True)

@@ -591,6 +591,33 @@ class DatabaseManager:
             row = conn.execute(query, (codigo_producto,)).fetchone()
         return (row["observaciones"] or "") if row else ""
 
+    def get_ultimo_lote_y_fecha_por_producto(self, codigo_producto: str) -> dict:
+        """Lote y fecha de produccion del registro mas reciente que exista
+        para un numero de producto/referencia, para mostrarlo en Tolvas.
+        "Mas reciente" = fecha de produccion mas nueva (dd/mm/aaaa ordenada
+        como aaaammdd), y dentro del mismo dia la ultima linea. Solo cuenta
+        lineas con lote relleno.
+        """
+        codigo_producto = (codigo_producto or "").strip()
+        if not codigo_producto:
+            return {"lote": "", "fecha": ""}
+
+        query = """
+            SELECT lp.lote, p.fecha
+            FROM lineas_produccion lp
+            JOIN producciones p ON p.id = lp.produccion_id
+            WHERE TRIM(lp.producto) = ?
+              AND TRIM(COALESCE(lp.lote, '')) <> ''
+            ORDER BY substr(p.fecha, 7, 4) || substr(p.fecha, 4, 2) || substr(p.fecha, 1, 2) DESC,
+                     p.id DESC, lp.orden DESC
+            LIMIT 1
+        """
+        with self._connect() as conn:
+            row = conn.execute(query, (codigo_producto,)).fetchone()
+        if not row:
+            return {"lote": "", "fecha": ""}
+        return {"lote": (row["lote"] or "").strip(), "fecha": (row["fecha"] or "").strip()}
+
     def get_production_summary(self, produccion_id: int) -> Optional[dict]:
         with self._connect() as conn:
             row = conn.execute(
